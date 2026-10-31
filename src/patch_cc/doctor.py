@@ -29,7 +29,7 @@ from .bun import Bundle, container
 from .bun.errors import BunError
 from .custom_models import CustomModel
 from .patcher import build_manifest, landed_ids, read_manifest
-from .patches import ALL_PATCHES, Options, Outcome, Patch
+from .patches import ALL_PATCHES, FOLD_TIME, Options, Outcome, Patch
 from .patches.agents import (
     INHERIT,
     BuiltinAgent,
@@ -162,6 +162,9 @@ def _synthetic_options(agents: list[BuiltinAgent], models: list[str]) -> Options
         subagent_models=overrides,
         custom_models=custom,
         endpoint="http://127.0.0.1:8317",
+        # Every edit: a block that stays open runs none of the fold steps, and
+        # the first-line fold is the time fold less its label.
+        inline_fold=FOLD_TIME,
     )
 
 

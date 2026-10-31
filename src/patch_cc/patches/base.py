@@ -40,6 +40,22 @@ DEFAULT_BRAND = "Claude Code"
 #: Default --version marker text.
 DEFAULT_SUFFIX = "(patched)"
 
+#: Whether `thinking-inline` folds a thinking block once its row has left the
+#: screen, and what the folded line says: how long it was thought for
+#: ("∴ Thought for 12s"), or the start of the thinking itself, cut to one line.
+#: Or it leaves the block open, as it always has (the default, so a replay
+#: bakes what it baked before).
+FOLD_NEVER = "never"
+FOLD_TIME = "thought-time"
+FOLD_FIRST_LINE = "first-line"
+
+#: Each fold, with the words the menu and the report show it by.
+FOLDS = {
+    FOLD_NEVER: "Stays open",
+    FOLD_TIME: "Auto fold · thought for Ns",
+    FOLD_FIRST_LINE: "Auto fold · first line",
+}
+
 
 def derived_brand() -> str:
     """The branding default: the system username, possessive.
@@ -71,6 +87,8 @@ class Options:
     subagent_models: dict[str, str] = field(default_factory=dict)
     custom_models: list[CustomModel] = field(default_factory=list)
     endpoint: str = ""
+    #: Whether an inline thinking block folds once off screen (:data:`FOLDS`).
+    inline_fold: str = FOLD_NEVER
 
     @property
     def rebrands(self) -> bool:
@@ -304,15 +322,23 @@ class Setting:
     from_cache: Callable[[Options, object], None]
 
 
-def string_setting(key: str, field: str, default: str) -> Setting:
+def string_setting(
+    key: str, field: str, default: str, *, choices: tuple[str, ...] = ()
+) -> Setting:
     """A :class:`Setting` for a plain string value.
 
     Covers the two chrome settings, which differ only in their key and
-    default: ``brand`` and ``version_suffix`` (``suffix``).
+    default: ``brand`` and ``version_suffix`` (``suffix``). ``choices`` names
+    the only values there are (``inline_fold``): anything else read back, a
+    hand-edited file's or an older tool's, is the default.
     """
 
     def parse(value: object) -> str:
-        return value if isinstance(value, str) and value else default
+        return (
+            value
+            if isinstance(value, str) and value and (not choices or value in choices)
+            else default
+        )
 
     def write(options: Options) -> str:
         return getattr(options, field)
