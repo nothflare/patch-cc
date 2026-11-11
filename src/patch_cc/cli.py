@@ -11,8 +11,12 @@ installed binary records, else the default set -- so the two cannot disagree.
 from __future__ import annotations
 
 import argparse
+import json
+import shlex
 import sys
+from importlib import metadata
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from rich.markup import escape
 
@@ -263,8 +267,9 @@ def cmd_restore(args) -> int:
 #: ``--version`` changing, never by the words the update prints: those are
 #: upstream's to reword, and reading them meant piping the update away from the
 #: terminal. The body is a subshell so ``before`` stays its own without
-#: ``local``, which POSIX does not define. ``@latest``, because a new Claude
-#: build is exactly when an older patch-cc may not know its shapes.
+#: ``local``, which POSIX does not define. ``apply`` is run from where this
+#: patch-cc came from, at its newest (:func:`_apply_command`), because a new
+#: Claude build is exactly when an older patch-cc may not know its shapes.
 _HOOK = """\
 # patch-cc: after `claude update` installs a new build, re-apply the patches.
 claude() (
@@ -273,7 +278,7 @@ claude() (
       before=$(command claude --version 2>/dev/null)
       command claude "$@" || exit
       [ "$(command claude --version 2>/dev/null)" = "$before" ] ||
-        uvx patch-cc@latest apply
+        {apply}
       ;;
     *) command claude "$@" ;;
   esac
@@ -281,8 +286,39 @@ claude() (
 """
 
 
+def _apply_command() -> str:
+    """The command the hook runs ``apply`` with: the source this patch-cc was
+    installed from, at its newest.
+
+    pip and uv record a source that is not an index in ``direct_url.json``
+    (PEP 610). A git repository is run with ``uvx --from``, which fetches it
+    again on every run, so a fork's newest commit applies rather than the
+    release on PyPI, which may lack its patches. A local directory, such as a
+    checkout installed editable, runs as it now stands. Anything else came from
+    PyPI and runs its newest release.
+    """
+    try:
+        found = json.loads(
+            metadata.distribution("patch-cc").read_text("direct_url.json") or "null"
+        )
+    except (metadata.PackageNotFoundError, ValueError):
+        found = None
+    url = found.get("url") if isinstance(found, dict) else None
+    if isinstance(found, dict) and isinstance(url, str):
+        vcs = found.get("vcs_info")
+        if isinstance(vcs, dict) and vcs.get("vcs") == "git":
+            revision = vcs.get("requested_revision")
+            pinned = f"@{revision}" if isinstance(revision, str) and revision else ""
+            return f"uvx --from {shlex.quote(f'git+{url}{pinned}')} patch-cc apply"
+        parsed = urlparse(url)
+        if "dir_info" in found and parsed.scheme == "file":
+            path = unquote(parsed.path)
+            return f"uv run --project {shlex.quote(path)} patch-cc apply"
+    return "uvx patch-cc@latest apply"
+
+
 def cmd_hook(args) -> int:
-    sys.stdout.write(_HOOK)
+    sys.stdout.write(_HOOK.format(apply=_apply_command()))
     return 0
 
 
@@ -350,8 +386,10 @@ def build_parser() -> argparse.ArgumentParser:
         "hook",
         help="print a shell function that applies after `claude update`",
         description="Print a POSIX shell function for your shell's startup file "
-        "(zsh, bash, dash, ksh): `claude update` runs as itself, then "
-        "`uvx patch-cc@latest apply` when it installed a new build.",
+        "(zsh, bash, dash, ksh): `claude update` runs as itself, then `apply` "
+        "when it installed a new build, run from where this patch-cc came from: "
+        "the newest release on PyPI, the newest commit of a git repository, or "
+        "a local checkout as it stands.",
     ).set_defaults(func=cmd_hook)
 
     p_doctor = sub.add_parser(

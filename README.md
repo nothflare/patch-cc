@@ -155,10 +155,13 @@ on macOS and Linux alike:
 uvx --no-cache patch-cc hook >> ~/.zshrc     # or ~/.bashrc
 ```
 
-In a new shell, `claude update` runs as before, then `uvx patch-cc@latest
-apply` follows whenever it installed a new build. The background auto-update
-does not pass through your shell, so for those the header and the tells above
-still apply.
+In a new shell, `claude update` runs as before, then `apply` follows whenever
+it installed a new build. It runs from wherever this patch-cc came from: the
+newest release on PyPI (`uvx patch-cc@latest`), the newest commit of the git
+repository you installed it from, or your local checkout as it stands. So
+print the function with the patch-cc you mean to keep using. The background
+auto-update does not pass through your shell, so for those the header and the
+tells above still apply.
 
 ## Why native-only, and what the write does
 
