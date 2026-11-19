@@ -341,9 +341,6 @@ _FOLD_STATE = "{left:new Set,ms:new Map,gates:new WeakMap}"
 #: renderer binds it to: a name no minifier writes.
 _REF = "__ccFoldRef"
 
-#: The row's own box: the one the renderer hands its margin to.
-_ROW = "marginTop"
-
 #: The collapsed form is upstream's: dim, italic, every line run together.
 #: Folded, it is cut to one line, the way upstream draws its own one-line
 #: dim text.
@@ -680,10 +677,14 @@ def _folding(
     fold its row. Two edits:
 
     * **fold-ref** -- the renderer binds the ref its gate hands it
-      (:data:`_REF`) beside the block it takes apart (``param``), and its row's
-      box (:data:`_ROW`) takes it, so the gate can measure the row. A box that
-      already has a ref is upstream's to keep, and is reported as found and
-      left.
+      (:data:`_REF`) beside the block it takes apart (``param``), and the box
+      holding the thinking text takes it, so the gate can measure the row:
+      the bag whose ``children`` can be an element drawing the block's
+      ``thinking``. That box is as tall as the row and starts where it does,
+      and it is the renderer's own in every build: the row around it, the one
+      handed ``marginTop``, moved into a shared glyph-row component in 2.1.327.
+      A box that already has a ref is upstream's to keep, and is reported as
+      found and left.
     * **fold-line** -- the collapsed text, the italic bag whose children read
       the block's ``thinking`` (followed through what its names are bound
       to, :func:`_mentions`), keeps to one line: upstream's own collapsed thinking,
@@ -713,7 +714,18 @@ def _folding(
     thought = [binding for binding, _ in taken_off]
     bags = js.every(renderer, js.of_type("object"), scoped=True)
 
-    row = js.only([b for b in bags if _ROW in js.props(b)], "row boxes")
+    row = js.only(
+        [
+            b
+            for b in bags
+            if any(
+                drawn.type == "call_expression"
+                and _mentions(source, js.call_props(drawn).get("children"), thought)
+                for drawn in source.values(js.props(b).get("children"))
+            )
+        ],
+        "boxes holding the thinking text",
+    )
     if row is not None:
         ref.candidates += 1
         if (

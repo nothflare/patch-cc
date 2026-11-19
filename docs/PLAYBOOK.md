@@ -1000,10 +1000,18 @@ for you. Each entry: what it changes, the stable anchor, and where it lives.
   `param` and the `isTranscriptMode` flag (ten on 2.1.314), the one that
   then takes `thinking` apart from a value that can be that `param`'s binding:
 
-  - **`fold-ref`** — the row's box, the bag the renderer hands its
-    `marginTop` to, takes the ref the gate hands the renderer (`__ccFoldRef`,
-    bound in the same pattern that takes `param` apart, first so a rest
-    element stays last), so the gate can measure the row. The block's
+  - **`fold-ref`** — the box holding the thinking text takes the ref the
+    gate hands the renderer (`__ccFoldRef`, bound in the same pattern that
+    takes `param` apart, first so a rest element stays last), so the gate can
+    measure the row: the bag whose `children` can be an element that draws
+    the block's `thinking` (`Source.values`, either branch of the
+    transcript-or-collapsed ternary). It stands for the row because it starts
+    where the row does and is as tall — the row is that box beside a one-line
+    glyph — and it is the renderer's own on every build. The row is not: up
+    to 2.1.326 the renderer drew it, the bag handed `marginTop`, which is
+    what this step asked for; 2.1.327 hands the text box to a shared
+    glyph-row component (`addMargin`, `glyph`) that draws the row for it, and
+    the step found nothing with every other step standing. The block's
     `signature` is what the note keys on, because every finished thinking
     block carries one and no live block does — each live update is a row of
     its own, removed as the next arrives, and is never watched — and because a
@@ -1043,7 +1051,7 @@ for you. Each entry: what it changes, the stable anchor, and where it lives.
   still open. Click a folded one and it opens; click again and it folds.
   `ctrl+o` and back folds nothing that was on screen. The classic renderer has
   no scrolling box to measure against, so there it stays open. Watched on
-  2.1.316.
+  2.1.316, and with the ref on the text box on 2.1.326, 2.1.327 and 2.1.328.
 
   The component itself has no gate — an empty summary renders nothing, which is
   why trivially short thinks may still show no block.
