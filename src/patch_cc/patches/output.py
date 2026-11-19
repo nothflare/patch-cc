@@ -234,9 +234,9 @@ _UNRESOLVED = "isUnresolved"
 #: group's is left empty.
 _SLOT = "minWidth"
 
-#: The header's own text element, keyed by upstream: what the glyph is drawn
-#: with, so no text component is spelled.
-_ELLIPSIS_KEY = '"ellipsis"'
+#: Upstream's own prop for dim text. The glyph is drawn dim, so a component
+#: upstream hands this beside the slot is one that draws the glyph too.
+_DIM = "dimColor"
 
 #: ⚙, written as the escape Bun writes non-ASCII as.
 _GEAR = '"\\u2699"'
@@ -249,6 +249,34 @@ def _branch_bag(branch: js.Node | None) -> js.Node | None:
     return next((a for a in js.arguments(branch) if a.type == "object"), None)
 
 
+def _beside(source: Source, component: js.Node | None, slot: js.Node) -> list[js.Node]:
+    """The components upstream draws dim text with beside this slot.
+
+    The slot is drawn as one element of its row's children, read there by
+    whatever name it was bound to (:meth:`js.Source.values`), and the row's
+    other elements are what is drawn beside it: the header's text, handed
+    ``dimColor``. One answer per binding, however many elements it draws.
+
+    The row, because it is what the patch needs to be true: the glyph sits in
+    the slot and is read with the text beside it. Up to 2.1.326 the component
+    was read off the header's ``"ellipsis"``-keyed element instead; 2.1.327
+    folded that element into the text as a plain string, and the key went with
+    it while the slot and its row stood unchanged.
+    """
+    found: dict[frozenset[int], js.Node] = {}
+    for row in js.every(component, js.of_type("array")):
+        cells = js.elements(row)
+        if not any(slot in source.values(cell) for cell in cells):
+            continue
+        for cell in cells:
+            for drawn in source.values(cell):
+                handed = js.arguments(drawn) if drawn.type == "call_expression" else []
+                if handed and _DIM in js.call_props(drawn):
+                    binding = frozenset(value.id for value in source.values(handed[0]))
+                    found.setdefault(binding, handed[0])
+    return list(found.values())
+
+
 def _tool_icon(source: Source, _options: Options, outcome: Outcome) -> Source:
     """Draw ⚙ in a done tool group's empty leading slot.
 
@@ -257,8 +285,8 @@ def _tool_icon(source: Source, _options: Options, outcome: Outcome) -> Source:
     its two columns. A slot that already holds something is upstream's to keep
     -- its own tool row draws a glyph there -- so only the empty one is filled,
     and in upstream's own shape for a glyph in that slot: a dim text in the box,
-    built with the slot's own element call and the header's own text component
-    (the element keyed ``"ellipsis"``), so neither is named here, and only
+    built with the slot's own element call and the text component upstream
+    draws beside the slot (:func:`_beside`), so neither is named here, and only
     where both mean the same in the slot (:meth:`js.Source.portable`). Every
     such slot is filled: each is proven by both branches.
     """
@@ -285,14 +313,7 @@ def _tool_icon(source: Source, _options: Options, outcome: Outcome) -> Source:
         outcome.candidates += 1
         component = js.climb(choice, js.of_type(*js.FUNCTIONS))
         text = js.only(
-            [
-                args[0]
-                for call in js.every(component, js.of_type("call_expression"))
-                if (args := js.arguments(call))
-                and js.text(args[-1]) == _ELLIPSIS_KEY
-                and args[0].type == "identifier"
-            ],
-            "elements keyed as the header's ellipsis",
+            _beside(source, component, slot), "text components beside the slot"
         )
         element = slot.child_by_field_name("function")
         if text is None or not all(source.portable(n, bag) for n in (element, text)):
@@ -327,6 +348,6 @@ PATCHES = [
         group=GROUP_OUTPUT,
         fn=_tool_icon,
         default=False,
-        anchors=(_UNRESOLVED, _ELLIPSIS_KEY),
+        anchors=(_UNRESOLVED, _SLOT, _DIM),
     ),
 ]

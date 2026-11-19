@@ -749,12 +749,25 @@ for you. Each entry: what it changes, the stable anchor, and where it lives.
   when it is empty: upstream's own tool row draws a glyph in the same kind of
   slot, and that one is its to keep. The glyph goes in upstream's own shape
   for a glyph there — a dim, `aria-hidden` text in the box — built with the
-  slot's own element call and the header's own text component, the element
-  upstream keys `"ellipsis"`, so neither the JSX runtime nor a text component
-  is named, and only where both mean the same in the slot (`source.portable`).
-  Every such slot is filled, each proven by both branches.
+  slot's own element call and the text component upstream draws beside the
+  slot, so neither the JSX runtime nor a text component is named, and only
+  where both mean the same in the slot (`source.portable`). Beside the slot:
+  the slot is one element of its row's `children`, read there by whatever name
+  it was bound to (`Source.values`), and the row's other element is the
+  header's text, the call handed `dimColor` — the prop the glyph is drawn with,
+  so a component upstream hands it there draws the glyph too. One per binding,
+  and two is a refusal. Every such slot is filled, each proven by both
+  branches.
+
+  Up to 2.1.326 the text component was read off the header's own
+  `"ellipsis"`-keyed element. 2.1.327 folded that element into the text as a
+  plain string (`k&&!Rc&&"…"`), and the key went with it — `0 "ellipsis"`, with
+  the slot and its row unchanged. The key was upstream's label for a sibling
+  the patch never needed; the row is what the glyph is read in, and it has
+  held from 2.1.290 on.
   **Alive by eye:** ask for a tool call or two; the finished group reads
   `⚙ Read 1 file, ran 1 shell command`, in the column the other glyphs share.
+  Watched on 2.1.326, 2.1.327 and 2.1.328.
 
 ### Thinking — `thinking.py`
 
