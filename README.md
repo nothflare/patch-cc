@@ -146,6 +146,22 @@ patch. Run `patch-cc apply` — it bakes your saved selection into the new build
 — or open `patch-cc`, whose header reads **pending apply** until you do. The
 startup name and the `--version` marker are visible tells too.
 
+To have `claude update` apply for you, add patch-cc's shell function to your
+shell's startup file. It is plain POSIX sh, so zsh, bash, dash and ksh take it
+on macOS and Linux alike:
+
+```bash
+uvx --no-cache patch-cc hook >> ~/.zshrc     # or ~/.bashrc
+```
+
+In a new shell, `claude update` runs as before, then `apply` follows whenever
+it installed a new build. It runs from wherever this patch-cc came from: the
+newest release on PyPI (`uvx patch-cc@latest`), the newest commit of the git
+repository you installed it from, or your local checkout as it stands. So
+print the function with the patch-cc you mean to keep using. The background
+auto-update does not pass through your shell, so for those the header and the
+tells above still apply.
+
 ## How it works
 
 Claude Code ships as a Bun single-file executable; starting with `2.1.339`,

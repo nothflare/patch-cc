@@ -1,12 +1,16 @@
-"""The commands: ``apply`` and ``restore`` for users, ``doctor`` and ``extract``
-for maintenance. Bare ``patch-cc`` is the interactive menu.
+"""The commands: ``apply``, ``restore`` and ``hook`` for users, ``doctor`` and
+``extract`` for maintenance. Bare ``patch-cc`` is the interactive menu.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import shlex
 import sys
+from importlib import metadata
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from rich.markup import escape
 
@@ -196,6 +200,68 @@ def cmd_restore(args) -> int:
     return 0
 
 
+#: The shell function `hook` prints: `claude update` as itself, then `apply`
+#: when it installed a new build. Plain POSIX sh, so one text serves zsh, bash,
+#: dash and ksh on macOS and Linux, and a function rather than an alias, so
+#: arguments and exit status pass through untouched. A new build is told by
+#: ``--version`` changing, never by the words the update prints: those are
+#: upstream's to reword, and reading them meant piping the update away from the
+#: terminal. The body is a subshell so ``before`` stays its own without
+#: ``local``, which POSIX does not define. ``apply`` is run from where this
+#: patch-cc came from, at its newest (:func:`_apply_command`), because a new
+#: Claude build is exactly when an older patch-cc may not know its shapes.
+_HOOK = """\
+# patch-cc: after `claude update` installs a new build, re-apply the patches.
+claude() (
+  case $1 in
+    update | upgrade)
+      before=$(command claude --version 2>/dev/null)
+      command claude "$@" || exit
+      [ "$(command claude --version 2>/dev/null)" = "$before" ] ||
+        {apply}
+      ;;
+    *) command claude "$@" ;;
+  esac
+)
+"""
+
+
+def _apply_command() -> str:
+    """The command the hook runs ``apply`` with: the source this patch-cc was
+    installed from, at its newest.
+
+    pip and uv record a source that is not an index in ``direct_url.json``
+    (PEP 610). A git repository is run with ``uvx --from``, which fetches it
+    again on every run, so a fork's newest commit applies rather than the
+    release on PyPI, which may lack its patches. A local directory, such as a
+    checkout installed editable, runs as it now stands. Anything else came from
+    PyPI and runs its newest release.
+    """
+    try:
+        found = json.loads(
+            metadata.distribution("patch-cc").read_text("direct_url.json") or "null"
+        )
+    except (metadata.PackageNotFoundError, ValueError):
+        found = None
+    url = found.get("url") if isinstance(found, dict) else None
+    if isinstance(found, dict) and isinstance(url, str):
+        vcs = found.get("vcs_info")
+        if isinstance(vcs, dict) and vcs.get("vcs") == "git":
+            revision = vcs.get("requested_revision")
+            pinned = f"@{revision}" if isinstance(revision, str) and revision else ""
+            return f"uvx --from {shlex.quote(f'git+{url}{pinned}')} patch-cc apply"
+        parsed = urlparse(url)
+        if "dir_info" in found and parsed.scheme == "file":
+            path = unquote(parsed.path)
+            return f"uv run --project {shlex.quote(path)} patch-cc apply"
+    return "uvx patch-cc@latest apply"
+
+
+def cmd_hook(args) -> int:
+    sys.stdout.write(_HOOK.format(apply=_apply_command()))
+    return 0
+
+
 def cmd_extract(args) -> int:
     from .bun import container
 
@@ -235,6 +301,7 @@ Run with no arguments to open the menu: pick patches, configure them, apply.
   patch-cc apply           bake the saved selection into the installed binary
                            (after a Claude update, this is all you need)
   patch-cc restore         put the original binary back from backup
+  patch-cc hook            print a shell function that applies after `claude update`
 
 maintenance:
   patch-cc doctor [PATH]   check every patch against a clean build, bake and boot it
@@ -263,6 +330,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser(
         "restore", help="restore the original binary from backup"
     ).set_defaults(func=cmd_restore)
+    sub.add_parser(
+        "hook",
+        help="print a shell function that applies after `claude update`",
+        description="Print a POSIX shell function for your shell's startup file "
+        "(zsh, bash, dash, ksh): `claude update` runs as itself, then `apply` "
+        "when it installed a new build, run from where this patch-cc came from: "
+        "the newest release on PyPI, the newest commit of a git repository, or "
+        "a local checkout as it stands.",
+    ).set_defaults(func=cmd_hook)
 
     p_doctor = sub.add_parser(
         "doctor", help="check every patch against a build, bake and boot it"
