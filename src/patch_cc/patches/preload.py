@@ -1,6 +1,6 @@
 """Unified ``/$bunfs/root/__patch_cc.js`` preload and plugin generator.
 
-All twelve visible patches (plus hidden ``peer-envelope``) compile into one
+All thirteen visible patches (plus hidden ``peer-envelope``) compile into one
 minimal, self-contained preload module that Bun loads before Claude Code starts,
 paired with one minimal official Claude Code plugin per hook-backed patch (for
 ``ui.render``, ``turn.step``, ``command.run``, ``agent.spawn`` and
@@ -282,6 +282,22 @@ def _plugin_hooks(config: RuntimeConfig) -> dict[str, str]:
     elif config.thinking_inline:
         hooks["thinking-inline"] = _thinking_fold_hooks(
             first_line=config.thinking_fold == FOLD_FIRST_LINE
+        )
+
+    if config.tool_icon and not config.tool_calls:
+        hooks["tool-icon"] = (
+            '  on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {\n'
+            "    const row = await next(e);\n"
+            "    const calls = e.props.calls;\n"
+            "    if (!row || e.props.isActive || e.props.isExpanded || !Array.isArray(calls) || calls.length === 0) return row;\n"
+            "    const ui = await $.ui.resolve(e);\n"
+            "    return ui.Box({\n"
+            "      children: [\n"
+            "        row,\n"
+            '        ui.Box({ position: "absolute", left: 0, top: 1, children: [ui.Text({ dimColor: true, children: "\\u2699" })] }),\n'
+            "      ],\n"
+            "    });\n"
+            "  });\n"
         )
 
     if config.create_diff:

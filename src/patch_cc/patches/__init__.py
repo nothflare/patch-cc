@@ -1,4 +1,4 @@
-"""The patch registry: all twelve visible patches plus hidden peer-envelope.
+"""The patch registry: all thirteen visible patches plus hidden peer-envelope.
 
 ``custom-models`` runs before ``subagent-models`` on purpose so a subagent
 pinned to a custom model lands only when ``custom-models`` actually registered
@@ -52,6 +52,16 @@ def _create_diff(
     config.create_diff = True
     outcome.candidates = 1
     outcome.applied = 1
+
+
+def _tool_icon(
+    _bundle: Bundle, _options: Options, config: RuntimeConfig, outcome: Outcome
+) -> None:
+    config.tool_icon = True
+    outcome.candidates = 1
+    outcome.applied = 1
+    if config.tool_calls:
+        outcome.note("Detailed tool calls draws every group expanded: no line to mark")
 
 
 def _thinking_summaries(
@@ -187,6 +197,13 @@ ALL_PATCHES: list[Patch] = [
         group=GROUP_OUTPUT,
         fn=_create_diff,
         default=True,
+    ),
+    Patch(
+        id="tool-icon",
+        title="Tool call icon",
+        group=GROUP_OUTPUT,
+        fn=_tool_icon,
+        default=False,
     ),
     Patch(
         id="thinking-summaries",

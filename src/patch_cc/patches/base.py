@@ -77,6 +77,7 @@ class RuntimeConfig:
 
     tool_calls: bool = False
     create_diff: bool = False
+    tool_icon: bool = False
     strip_atis: bool = False
     thinking_inline: bool = False
     thinking_fold: str = FOLD_NEVER

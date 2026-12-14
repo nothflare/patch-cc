@@ -54,6 +54,7 @@ patch-cc                       # then just run it
 |---|---|---|
 | Output & display | Detailed tool calls | Expand collapsed read/search tool calls inline — no `ctrl+o` |
 | | Colour new files as diffs | Show newly created files through Claude's native green `+` diff renderer |
+| | Tool call icon | Done tool groups (`Read 1 file, ran 1 shell command`) get a ⚙ where other rows draw their glyph |
 | | Fix blank thinking blocks | Opt out of the server-side experiment that can empty every thinking block |
 | | Always show thinking | Expand finished thinking blocks inline without needing `ctrl+o`. On `enter`, choose whether a block folds once newer output pushes it off screen (fullscreen renderer; the last screen stays open), to Claude's `Thought for 12s` line or to its first line; click a folded block to expand it, as with folded tool calls |
 | | Stream thinking live | Stream reasoning live above the spinner as it is generated, without mutating SSE frames or transcripts |

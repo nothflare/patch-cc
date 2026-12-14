@@ -1,6 +1,6 @@
 # Patch playbook
 
-For maintainers. How all twelve visible patches (plus hidden `peer-envelope`)
+For maintainers. How all thirteen visible patches (plus hidden `peer-envelope`)
 work at runtime, why each hook sits where it does, and how to diagnose or
 repair a surface when a Claude Code update changes underneath it.
 
@@ -140,6 +140,19 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
   - *Opening:* the engine's `isExpanded` (a click on the folded row, ctrl+o,
     `--verbose`) draws the block open; a second click folds it again.
   - With `never`, the plugin is exactly the hook in step 2.
+
+### `tool-icon` — Tool call icon (`default=False`)
+
+- **What upstream does:** A finished `ToolGroup` (`Read 1 file, ran 1 shell
+  command`) leaves the glyph column empty, where other rows draw `⏺` and a
+  running group draws its status dot.
+- **How it works:** In `ui.render` on `ToolGroup` (calls present, not
+  `isActive`, not `isExpanded`), draws the engine's row and a dim `⚙` in an
+  absolutely positioned `Box` at `left: 0, top: 1`: row 0 of a message is the
+  blank row the engine draws above it.
+- With `tool-calls` also on, every group is drawn expanded and there is no
+  line to mark: the plugin is left out and the report says so, rather than
+  hanging the result on the order the engine chains the two plugins in.
 
 ### `live-thinking` — Stream thinking live (`default=True`)
 
