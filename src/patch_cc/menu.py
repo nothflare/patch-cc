@@ -44,6 +44,8 @@ from .patches import (
     ALL_PATCHES,
     DEFAULT_BRAND,
     DEFAULT_SUFFIX,
+    FOLD_NEVER,
+    FOLDS,
     INHERIT,
     BuiltinAgent,
     Options,
@@ -167,6 +169,8 @@ class MenuModel:
     #: Custom models submenu, seeded and saved exactly like every other choice here.
     custom_models: list[CustomModel] = field(default_factory=list)
     endpoint: str = ""
+    #: Whether an inline thinking block folds once off screen (`thinking-inline`).
+    inline_fold: str = FOLD_NEVER
     show_hidden: bool = False
     pending_key: str | None = field(default=None, repr=False)
     #: Why the saved selection was passed over at seed time, if it was -- shown
@@ -196,6 +200,7 @@ class MenuModel:
         model.custom_models = list(seed.options.custom_models)
         model.endpoint = seed.options.endpoint
         model.pins = dict(seed.options.subagent_models)
+        model.inline_fold = seed.options.inline_fold
         model.show_hidden = seed.show_hidden
         for patches in by_group(show_hidden=True).values():
             for patch in patches:
@@ -263,6 +268,7 @@ class MenuModel:
             subagent_models=dict(self.pins),
             custom_models=list(self.custom_models),
             endpoint=self.endpoint,
+            inline_fold=self.inline_fold,
         )
         rows = [pid for pid, row in self.patch_rows.items() if row.on]
         return cache.Selection(rows, options, show_hidden=self.show_hidden)
@@ -296,11 +302,14 @@ class PickModal:
         hint: Text | None = None,
         width: int = 46,
         description: Text | None = None,
+        note: Callable[[str], Text | None] | None = None,
     ) -> None:
         self.title = title
         self.description = description
         self.items = items
         self.label = label
+        #: A note drawn at an item's right edge, as the main list draws a row's.
+        self.note = note
         self.on_pick = on_pick
         self.shortcuts = shortcuts or {}
         self.hint = (
@@ -346,6 +355,10 @@ class PickModal:
             line = Text()
             line.append("❯ " if current else "  ", style=_ACCENT)
             line.append_text(self.label(item, current))
+            note = self.note(item) if self.note is not None else None
+            if note is not None:
+                line.append(" " * max(2, inner - line.cell_len - note.cell_len))
+                line.append_text(note)
             line.truncate(inner, overflow="ellipsis")
             body.append_text(line)
             body.append("\n")
@@ -816,8 +829,38 @@ class MenuApp:
             self._open_text_modal(text_keys[patch_id])
         elif patch_id == "custom-models":
             self._open_custom_menu(row)  # submenu: pick models / set endpoint URL
+        elif patch_id == "thinking-inline":
+            self._open_fold_modal(row)
         else:
             row.on = not row.on
+
+    def _open_fold_modal(self, row: PatchRow) -> None:
+        def label(value: str, _selected: bool) -> Text:
+            return Text(FOLDS[value])
+
+        def note(value: str) -> Text | None:
+            # The fold reads which rows the viewport shows, which only the
+            # fullscreen renderer reports; the classic one keeps every row open.
+            if value == FOLD_NEVER:
+                return None
+            return Text("(requires fullscreen renderer)", style="dim")
+
+        def picked(choice: object) -> None:
+            if isinstance(choice, str):
+                self.model.inline_fold = choice
+                row.on = True
+
+        self._push(
+            PickModal(
+                "Fold thinking",
+                list(FOLDS),
+                label,
+                current=self.model.inline_fold,
+                width=70,
+                note=note,
+            ),
+            picked,
+        )
 
     # ---------------------------------------------------- modal flows
 
@@ -1838,6 +1881,8 @@ class MenuApp:
             return Text(model.text_rows["brand"].value, style=_VALUE)
         if row.patch.id == "version-marker":
             return Text(model.text_rows["suffix"].value, style=_VALUE)
+        if row.patch.id == "thinking-inline":
+            return Text(FOLDS[model.inline_fold], style=_VALUE)
         if row.patch.id == "custom-models":
             count = len(model.custom_models)
             if not count:

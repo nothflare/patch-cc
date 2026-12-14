@@ -13,6 +13,9 @@ from . import preload
 from .base import (
     DEFAULT_BRAND,
     DEFAULT_SUFFIX,
+    FOLD_FIRST_LINE,
+    FOLD_NEVER,
+    FOLDS,
     GROUP_CHROME,
     GROUP_MODELS,
     GROUP_OUTPUT,
@@ -60,9 +63,10 @@ def _thinking_summaries(
 
 
 def _thinking_inline(
-    _bundle: Bundle, _options: Options, config: RuntimeConfig, outcome: Outcome
+    _bundle: Bundle, options: Options, config: RuntimeConfig, outcome: Outcome
 ) -> None:
     config.thinking_inline = True
+    config.thinking_fold = options.inline_fold
     outcome.candidates = 1
     outcome.applied = 1
 
@@ -197,6 +201,9 @@ ALL_PATCHES: list[Patch] = [
         group=GROUP_OUTPUT,
         fn=_thinking_inline,
         default=True,
+        setting=string_setting(
+            "inline_fold", "inline_fold", FOLD_NEVER, choices=tuple(FOLDS)
+        ),
     ),
     Patch(
         id="max-effort",
@@ -294,6 +301,9 @@ __all__ = [
     "ALL_PATCHES",
     "DEFAULT_BRAND",
     "DEFAULT_SUFFIX",
+    "FOLDS",
+    "FOLD_FIRST_LINE",
+    "FOLD_NEVER",
     "GROUP_ORDER",
     "INHERIT",
     "BuiltinAgent",

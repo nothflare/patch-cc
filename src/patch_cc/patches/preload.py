@@ -19,7 +19,7 @@ import json
 from .. import syntax
 from ..bun.container import BOOT_CHECK_ENV, BOOT_CHECK_SENTINEL
 from ..custom_models import EFFORT_LADDER, KEY_ENV, CustomModel, aliases
-from .base import RuntimeConfig, js_string
+from .base import FOLD_FIRST_LINE, FOLD_NEVER, RuntimeConfig, js_string
 
 HOOKS_JSON = '{"modules":["./hooks.js"]}\n'
 HOOKS_MODULE = "hooks/hooks.js"
@@ -178,6 +178,87 @@ def plugin_files(config: RuntimeConfig) -> dict[str, dict[str, str]]:
     }
 
 
+def _thinking_fold_hooks(*, first_line: bool) -> str:
+    """``thinking-inline`` with its fold: a finished thinking block stays open
+    until newer output has pushed it above the screen, then draws as one line.
+
+    A thinking-only ``ToolGroup`` is drawn expanded, as without a fold. Every
+    transcript row reports ``onScreen`` (``null`` while outside the viewport),
+    and the order rows are first drawn in is their order in the transcript; so
+    a finished block off screen while a newer row is on screen is above the
+    view, and folds. One the person scrolled up past is below it, with only
+    older rows on screen, and stays open. The engine's own ``isExpanded`` (a
+    click on the folded row, ctrl+o, ``--verbose``) opens a folded block.
+
+    Folded, it is the engine's collapsed line (``Thought for 12s``), or with
+    ``first_line`` the thinking's first line, read off the stored row at
+    ``session.append``: the group's ``requestId`` is ``collapsed-`` and that
+    row's uuid. A block stored before this process (a resume) has no line
+    there and folds to the engine's line.
+    """
+    remember = (
+        (
+            "  const firstLines = new Map();\n"
+            '  on("session.append", { door: "response" }, ($, e, next) => {\n'
+            "    const blocks = Array.isArray(e.message.content) ? e.message.content : [];\n"
+            '    const thought = blocks.find((b) => b && b.type === "thinking" && typeof b.thinking === "string" && b.thinking.trim());\n'
+            '    if (thought) firstLines.set(e.uuid, thought.thinking.trim().split("\\n")[0]);\n'
+            "    return next(e);\n"
+            "  });\n"
+        )
+        if first_line
+        else ""
+    )
+    folded_row = (
+        (
+            '    const line = firstLines.get(id.replace(/^collapsed-/, ""));\n'
+            "    if (line === undefined) return next(e);\n"
+            "    const ui = await $.ui.resolve(e);\n"
+            "    return ui.Text({\n"
+            '      wrap: "truncate-end",\n'
+            '      children: [ui.Text({ dimColor: true, children: "\\u2234" }), " " + line],\n'
+            "    });\n"
+        )
+        if first_line
+        else "    return next(e);\n"
+    )
+    return (
+        "  const order = new Map();\n"
+        "  const shown = new Set();\n"
+        "  const open = new Set();\n"
+        "  const folded = new Set();\n"
+        "  const seen = (e) => {\n"
+        "    const id = e.requestId;\n"
+        "    if (!order.has(id)) order.set(id, order.size);\n"
+        "    const at = e.props.onScreen;\n"
+        "    if (at === undefined) return;\n"
+        "    if (at) shown.add(id);\n"
+        "    else shown.delete(id);\n"
+        "    let newest = -1;\n"
+        "    for (const s of shown) newest = Math.max(newest, order.get(s));\n"
+        "    for (const t of open) {\n"
+        "      if (!shown.has(t) && order.get(t) < newest) {\n"
+        "        open.delete(t);\n"
+        "        folded.add(t);\n"
+        "      }\n"
+        "    }\n"
+        "  };\n"
+        + remember
+        + '  on("ui.render", { component: "UserMessage" }, ($, e, next) => (seen(e), next(e)));\n'
+        '  on("ui.render", { component: "AssistantMessage" }, ($, e, next) => (seen(e), next(e)));\n'
+        '  on("ui.render", { component: "ToolUse" }, ($, e, next) => (seen(e), next(e)));\n'
+        '  on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {\n'
+        "    const id = e.requestId;\n"
+        "    const thoughtOnly = !Array.isArray(e.props.calls) || e.props.calls.length === 0;\n"
+        "    if (thoughtOnly && !e.props.isActive && !folded.has(id)) open.add(id);\n"
+        "    seen(e);\n"
+        "    if (!thoughtOnly) return next(e);\n"
+        "    if (e.props.isExpanded || !folded.has(id)) {\n"
+        "      return next({ ...e, props: { ...e.props, isExpanded: true } });\n"
+        "    }\n" + folded_row + "  });\n"
+    )
+
+
 def _plugin_hooks(config: RuntimeConfig) -> dict[str, str]:
     """Hook registrations per patch: one plugin each, so a refused event costs one patch."""
     hooks: dict[str, str] = {}
@@ -190,13 +271,17 @@ def _plugin_hooks(config: RuntimeConfig) -> dict[str, str]:
             "      : next(e)\n"
             "  );\n"
         )
-    if config.thinking_inline:
+    if config.thinking_inline and config.thinking_fold == FOLD_NEVER:
         hooks["thinking-inline"] = (
             '  on("ui.render", { component: "ToolGroup" }, ($, e, next) =>\n'
             "    !Array.isArray(e.props.calls) || e.props.calls.length === 0\n"
             "      ? next({ ...e, props: { ...e.props, isExpanded: true } })\n"
             "      : next(e)\n"
             "  );\n"
+        )
+    elif config.thinking_inline:
+        hooks["thinking-inline"] = _thinking_fold_hooks(
+            first_line=config.thinking_fold == FOLD_FIRST_LINE
         )
 
     if config.create_diff:

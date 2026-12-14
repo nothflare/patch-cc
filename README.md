@@ -31,7 +31,7 @@ uvx --no-cache patch-cc        # fullscreen menu, no install needed
 
 The menu is a single centered panel: move with `↑ ↓`, toggle with `space`,
 press `s` to apply. Patches that carry a setting — subagent models, custom
-models, the startup name, the `--version` marker — open a centered modal on
+models, the thinking fold, the startup name, the `--version` marker — open a centered modal on
 `enter`, and the row then shows what you chose. Built-in Claude model names
 and subagents are **discovered from your binary itself** (and custom models
 from your endpoint, with manual entry available), so a custom model id or alias
@@ -55,7 +55,7 @@ patch-cc                       # then just run it
 | Output & display | Detailed tool calls | Expand collapsed read/search tool calls inline — no `ctrl+o` |
 | | Colour new files as diffs | Show newly created files through Claude's native green `+` diff renderer |
 | | Fix blank thinking blocks | Opt out of the server-side experiment that can empty every thinking block |
-| | Always show thinking | Expand finished thinking blocks inline without needing `ctrl+o` |
+| | Always show thinking | Expand finished thinking blocks inline without needing `ctrl+o`. On `enter`, choose whether a block folds once newer output pushes it off screen (fullscreen renderer; the last screen stays open), to Claude's `Thought for 12s` line or to its first line; click a folded block to expand it, as with folded tool calls |
 | | Stream thinking live | Stream reasoning live above the spinner as it is generated, without mutating SSE frames or transcripts |
 | | Show subagent prompts | Show the `Prompt:` sent to subagents outside `ctrl+o` |
 | Models & effort | Persist max effort | Remember `max` effort across new sessions while keeping in-session `/effort` switches working |

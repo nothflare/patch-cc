@@ -27,6 +27,7 @@ from .bun.errors import BunError
 from .custom_models import CustomModel
 from .patcher import build_manifest, compose, landed_ids, read_manifest
 from .patches import (
+    FOLD_FIRST_LINE,
     INHERIT,
     BuiltinAgent,
     Options,
@@ -111,6 +112,7 @@ def _synthetic_options(agents: list[BuiltinAgent], models: list[str]) -> Options
         subagent_models=pins,
         custom_models=custom,
         endpoint="http://127.0.0.1:8317",
+        inline_fold=FOLD_FIRST_LINE,
     )
 
 

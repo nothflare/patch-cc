@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from rich.console import Console
 
 from .custom_models import loopback
-from .patches.base import Options, Outcome, Patch
+from .patches.base import FOLDS, Options, Outcome, Patch
 
 if TYPE_CHECKING:
     from .doctor import DryRun, Smoke
@@ -76,6 +76,8 @@ def applied_value(patch: Patch, outcome: Outcome, options: Options) -> str | Non
         return options.brand
     if patch.id == "version-marker":
         return options.version_suffix
+    if patch.id == "thinking-inline":
+        return FOLDS[options.inline_fold]
     if patch.id == "subagent-models" and options.subagent_models:
         return ", ".join(f"{a}={m}" for a, m in options.subagent_models.items())
     if patch.id == "custom-models" and options.custom_models:

@@ -119,6 +119,27 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
      (`!isCustom`).
   2. In its plugin's `ui.render` hook on `ToolGroup`, passes
      `isExpanded: true` for thinking-only groups (`calls.length === 0`).
+- **Its fold** (`inline_fold`, default `never`): with `thought-time` or
+  `first-line`, a finished block stays open until newer output has pushed it
+  above the screen, then draws as one line.
+  - *When:* every transcript row reports `onScreen` (`null` outside the
+    viewport; the fullscreen renderer only), so the plugin also observes
+    `UserMessage`, `AssistantMessage` and `ToolUse`, and numbers rows in the
+    order they are first drawn, which is transcript order. A finished block
+    off screen while a newer row is on screen is above the view and folds; one
+    the person scrolled up past has only older rows on screen and stays open.
+    The engine holds an off-screen row at its last layout, so the fold shows
+    when the row comes back into view.
+  - *What:* `thought-time` passes the engine's own collapsed line
+    (`Thought for 12s`); `first-line` draws `∴` (dim) and the thinking's first
+    line, truncated to the width, read at `session.append`: the group's
+    `requestId` is `collapsed-` and the stored thinking row's uuid. A block
+    stored before the process started (a resume) has no line there and folds
+    to the engine's line. A `Box` with a `height` around the engine's own node
+    is refused, which is why the line is drawn rather than clipped.
+  - *Opening:* the engine's `isExpanded` (a click on the folded row, ctrl+o,
+    `--verbose`) draws the block open; a second click folds it again.
+  - With `never`, the plugin is exactly the hook in step 2.
 
 ### `live-thinking` — Stream thinking live (`default=True`)
 
