@@ -106,9 +106,9 @@ def _decompress_zstd(raw: bytes) -> bytes | None:
 def claimed_model_names(bundle: Bundle) -> set[str]:
     """Model IDs and aliases the binary in hand already claims for itself.
 
-    On Bun AOT builds (``>= 2.1.339``), read arch-independently from the
-    ``BUNAOT01`` ``WTF::StringImpl`` table. On pre-AOT builds, scanned from the
-    bundled JS modules' raw bytes.
+    On Bun AOT builds (``>= 2.1.339``), read from the ``BUNAOT01``
+    ``StringHeaders`` table in either record layout. On pre-AOT builds, scanned
+    from the bundled JS modules' raw bytes.
     """
     claimed: set[str] = set()
     if bundle.is_aot:

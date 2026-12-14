@@ -56,8 +56,10 @@ FLAG_AOT = 1 << 14
 #: Bun AOT image header inside the arena (Claude Code >= 2.1.339).
 AOT_MAGIC = b"BUNAOT01"
 AOT_PAGE_OFFSET = 0x3FF8
-AOT_HEADER_MIN = 0x100
-#: Expected load VA of the AOT header (u64), used to resolve StringImpl pointers.
+AOT_HEADER_MIN = 0x240
+#: Load VA of the AOT image (u64): non-zero on images linked at a fixed address
+#: (Linux), zero on relocatable ones (macOS, Windows). It selects the
+#: ``StringHeaders`` record layout (:func:`_string_headers`).
 AOT_OFF_VA = 0x38
 #: Header flag bytes that block ``--preload`` on compiled builds:
 #: ``+0x59`` = ``no_compile_function_source`` (pristine 1 -> clear to 0),
@@ -66,9 +68,13 @@ AOT_OFF_NO_COMPILE_FUNCTION_SOURCE = 0x59
 AOT_OFF_COMPILE_INSPECTOR = 0x5C
 AOT_PRISTINE_NO_COMPILE_FUNCTION_SOURCE = 1
 AOT_PRISTINE_COMPILE_INSPECTOR = 0
-#: ``(u32 rel_off, u32 byte_len)`` of the pre-initialized 24-byte
-#: ``WTF::StringImpl`` table inside the AOT image.
-AOT_OFF_STRING_IMPLS = 0xF8
+#: Section directory entries, ``(u32 rel_off, u32 byte_len)`` within the image:
+#: ``Text`` holds the bytes of every string, ``StringHeaders`` one record per
+#: string compiled into the image.
+AOT_OFF_TEXT = 0xD8
+AOT_OFF_STRING_HEADERS = 0xF8
+#: ``u32`` count of ``StringHeaders`` records.
+AOT_OFF_STRING_HEADER_COUNT = 0x230
 
 #: The single virtual module patch-cc embeds in the blob and runs via --preload.
 PRELOAD_NAME = b"/$bunfs/root/__patch_cc.js"
@@ -154,30 +160,36 @@ class Blob:
         return None if module is None else self.payload(module.contents)
 
     def aot_strings(self) -> Iterator[bytes]:
-        """Yield 8-bit strings from the ``BUNAOT01`` ``WTF::StringImpl`` table.
+        """Yield the 8-bit strings the ``BUNAOT01`` ``StringHeaders`` describe.
 
-        Architecture-independent: the table stores 24-byte records
-        ``(u32 refcnt, u32 length, u64 ptr, u32 hashAndFlags, u32 pad)`` whose
-        ``ptr`` resolves against the header's own base VA at ``+0x38``. Used by
+        Reads both record layouts (:func:`_string_headers`). Used by
         ``custom-models`` to discover the model IDs and aliases a compiled
-        binary already claims for itself.
+        binary already claims for itself; the strings over 255 characters a
+        relocatable image keeps in another table are not among them.
         """
         aot_off = self.aot_offset()
         if aot_off is None:
             return
         view = memoryview(self.data)[aot_off : self.table_off]
-        limit = len(view)
-        (aot_va,) = struct.unpack_from("<Q", view, AOT_OFF_VA)
-        impls_rel, impls_len = struct.unpack_from("<II", view, AOT_OFF_STRING_IMPLS)
-        if impls_len == 0 or impls_len % 24 or impls_rel + impls_len > limit:
+        try:
+            rel, size, count = _string_headers(view)
+        except BlobError:
             return
-        for pos in range(impls_rel, impls_rel + impls_len, 24):
-            _refcnt, length, ptr, hf, _pad = struct.unpack_from("<IIQII", view, pos)
-            if length == 0 or not (hf & 4):
-                continue
-            rel = ptr - aot_va
-            if 0 <= rel <= limit - length:
-                yield bytes(view[rel : rel + length])
+        limit = len(view)
+        (address,) = struct.unpack_from("<Q", view, AOT_OFF_VA)
+        (text,) = struct.unpack_from("<I", view, AOT_OFF_TEXT)
+        for pos in range(rel, rel + size * count, size):
+            if address:
+                _refcnt, length, ptr, flags, _pad = struct.unpack_from(
+                    "<IIQII", view, pos
+                )
+                start, narrow = ptr - address, flags & 1 << 2
+            else:
+                packed, flags = struct.unpack_from("<II", view, pos)
+                length, start = packed & 0xFF, text + (packed >> 8)
+                narrow = not flags & 1 << 24
+            if length and narrow and 0 <= start <= limit - length:
+                yield bytes(view[start : start + length])
 
 
 def parse(data: bytes) -> Blob:
@@ -279,20 +291,33 @@ def _validate_aot_header(data: bytes, aot_off: int, limit: int) -> None:
             f"(expected {AOT_PRISTINE_COMPILE_INSPECTOR}); "
             "the AOT header layout may have shifted -- refusing to patch"
         )
-    impls_rel, impls_len = struct.unpack_from(
-        "<II", data, aot_off + AOT_OFF_STRING_IMPLS
-    )
-    if (
-        impls_rel == 0
-        or impls_len == 0
-        or impls_len % 24
-        or aot_off + impls_rel + impls_len > limit
-    ):
+    _string_headers(memoryview(data)[aot_off:limit])
+
+
+def _string_headers(image: memoryview) -> tuple[int, int, int]:
+    """``(offset, record size, count)`` of the AOT image's ``StringHeaders``.
+
+    An image with a load VA (``+0x38``) stores 24-byte ``WTF::StringImpl``
+    records: ``(u32 refcnt, u32 length, u64 chars_va, u32 hash_and_flags,
+    u32 pad)``, 8-bit when flag bit 2 is set. A relocatable image (VA 0) stores
+    8-byte records: ``(u32 text_off << 8 | length, u32 flags << 24 | hash)``,
+    16-bit when bit 24 is set, where a length byte of 0 is a string over 255
+    characters kept in another table. The header's record count has to fill
+    the section exactly at that size, which holds the VA, the directory entry
+    and the count to where this code reads them.
+    """
+    (address,) = struct.unpack_from("<Q", image, AOT_OFF_VA)
+    rel, length = struct.unpack_from("<II", image, AOT_OFF_STRING_HEADERS)
+    (count,) = struct.unpack_from("<I", image, AOT_OFF_STRING_HEADER_COUNT)
+    size = 24 if address else 8
+    if not count or count * size != length or rel + length > len(image):
         raise BlobError(
-            f"BUNAOT01 string table header at +{AOT_OFF_STRING_IMPLS:#x} "
-            f"(rel={impls_rel:#x}, len={impls_len:#x}) is out of bounds; "
-            "the AOT header layout may have shifted -- refusing to patch"
+            f"BUNAOT01 string headers do not fit: {count} records of {size} "
+            f"bytes against the +{AOT_OFF_STRING_HEADERS:#x} section "
+            f"(rel={rel:#x}, len={length:#x}); the AOT header layout may have "
+            "shifted -- refusing to patch"
         )
+    return rel, size, count
 
 
 def append_preload(blob: Blob, source: bytes) -> bytes:

@@ -45,16 +45,23 @@ than shipping JS source modules. The blob carries `FLAG_AOT` (`1 << 14`) and
 places a `BUNAOT01` header inside the arena (at blob offset `0x3FF8`, which is
 page-aligned `0x4000` after the 8-byte section size prefix):
 
-- `+0x38` (`u64`): expected load virtual address of the AOT image, used to
-  resolve pointers inside the image.
+- `+0x38` (`u64`): load virtual address of the AOT image. Linux images are
+  linked at a fixed address; macOS (and Windows) images are relocatable and
+  carry `0` here, which changes the `StringHeaders` record layout below.
 - `+0x59` (`u8`, `no_compile_function_source`): blocks runtime JS compilation
   when non-zero.
 - `+0x5C` (`u8`, `compile_inspector`): enables runtime preload/compilation
   support when set to `1`.
-- `+0xF8` (`(u32 rel_off, u32 byte_len)`): array of pre-initialized 24-byte
-  `WTF::StringImpl` descriptors for string constants compiled into the image
-  (used by `custom-models` collision discovery to enumerate Claude's built-in
-  model IDs and aliases without needing JS source).
+- `+0x70`: the section directory, `(u32 rel_off, u32 byte_len)` per section.
+  `+0xD8` is `Text`, the bytes of every string; `+0xF8` is `StringHeaders`,
+  one record per string compiled into the image (used by `custom-models`
+  collision discovery to enumerate Claude's built-in model IDs and aliases
+  without needing JS source).
+- `+0x230` (`u32`): how many records `StringHeaders` holds. With a load
+  address a record is a 24-byte `WTF::StringImpl` pointing at its characters;
+  without one it is 8 bytes, `(text_off << 8 | length, flags << 24 | hash)`,
+  relative to `Text`, with strings over 255 characters kept in another table.
+  The count times that size fills the section exactly on every AOT build.
 
 ## The rule: never move a pristine byte
 
@@ -69,8 +76,9 @@ existing Claude module**:
 
 1. Copy the entire pristine arena verbatim in place.
    - On `BUNAOT01` builds, first validate the pristine header layout (`+0x59 == 1`,
-     `+0x5C == 0`, and `+0xF8` string table `(rel_off, byte_len)` in bounds and
-     24-byte aligned) — refusing cleanly if a future Bun release shifts header
+     `+0x5C == 0`, and the `+0x230` record count filling the `+0xF8`
+     `StringHeaders` section exactly at the record size `+0x38` selects) —
+     refusing cleanly if a future Bun release shifts header
      fields — then flip only those two header bytes in place (`+0x59 = 0`,
      `+0x5C = 1`), unlocking Bun's embedded `--preload` loader without touching
      any AOT machine code or rodata.
@@ -167,9 +175,10 @@ than mistaken for pristine originals.
   tree-sitter ([src/patch_cc/syntax.py](../src/patch_cc/syntax.py)) before
   touching disk.
 - **AOT header validation:** On `BUNAOT01` builds, `blob.append_preload()`
-  checks that `+0x59 == 1`, `+0x5C == 0`, and `+0xF8` points to a valid
-  24-byte-aligned `WTF::StringImpl` table before flipping any byte, turning a
-  future header shift into a clean refusal.
+  checks that `+0x59 == 1`, `+0x5C == 0`, and that the `+0x230` record count
+  fills the `+0xF8` `StringHeaders` section at the record size `+0x38`
+  selects, before flipping any byte, turning a future header shift into a
+  clean refusal.
 - **Byte-exact verification:** After staging the rewritten binary,
   `container.verify()` ([src/patch_cc/bun/container.py](../src/patch_cc/bun/container.py))
   re-parses it from disk and asserts:
