@@ -82,8 +82,9 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
 - **How it works:** In its plugin's `ui.render` hook on `ToolGroup`, passes
   `isExpanded: true` when
   `Array.isArray(e.props.calls) && e.props.calls.length > 0`, expanding
-  read/search groups and leaving thinking-only groups to `thinking-inline`
-  (whose own hook covers exactly the other case, so the two compose).
+  read/search groups, which the engine then draws with each thought between
+  its calls. `thinking-inline` leaves groups with calls alone when this patch
+  is on, so the two compose.
 
 ### `create-diff` — Colour new files as diffs (`default=True`)
 
@@ -119,27 +120,48 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
      (`!isCustom`).
   2. In its plugin's `ui.render` hook on `ToolGroup`, passes
      `isExpanded: true` for thinking-only groups (`calls.length === 0`).
+  3. A group with calls draws one line (`Thought for 3s, read 2 files`) and
+     holds the thoughts between its calls. The hook draws those thoughts above
+     the engine's line, as the engine draws a thought: a dim `∴` in a
+     two-column gutter and the text as `Markdown`, each with a blank row above.
+     The props name a group's calls, not its thoughts, so the plugin keeps the
+     model's blocks in order (thinking, `tool_use` id, text), read at
+     `session.append` (`door: "response"`), where each content block is its
+     own row. A finished group whose calls were never stored in this process (a
+     resume) reads `$.session.messages({ as: "api" })` once instead. A group's
+     thoughts run from the thinking just before its first call to the thinking
+     just after its last call, stopping at the next call or text: the engine
+     keeps a thought that comes before a call drawn on its own row (`Write`), or
+     before the reply's text, in the group above it. A live group is drawn
+     before its newest call is stored, so it takes the thinking at the end of
+     the sequence. The engine's own `isExpanded` (a click, ctrl+o, `--verbose`)
+     draws the group with each thought between its calls, and the hook passes
+     it through.
 - **Its fold** (`inline_fold`, default `never`): with `thought-time` or
-  `first-line`, a finished block stays open until newer output has pushed it
+  `first-line`, a finished thought stays open until newer output has pushed it
   above the screen, then draws as one line.
   - *When:* every transcript row reports `onScreen` (`null` outside the
     viewport; the fullscreen renderer only), so the plugin also observes
     `UserMessage`, `AssistantMessage` and `ToolUse`, and numbers rows in the
-    order they are first drawn, which is transcript order. A finished block
+    order they are first drawn, which is transcript order. A finished group
     off screen while a newer row is on screen is above the view and folds; one
     the person scrolled up past has only older rows on screen and stays open.
     The engine holds an off-screen row at its last layout, so the fold shows
     when the row comes back into view.
-  - *What:* `thought-time` passes the engine's own collapsed line
-    (`Thought for 12s`); `first-line` draws `∴` (dim) and the thinking's first
-    line, truncated to the width, read at `session.append`: the group's
-    `requestId` is `collapsed-` and the stored thinking row's uuid. A block
-    stored before the process started (a resume) has no line there and folds
-    to the engine's line. A `Box` with a `height` around the engine's own node
-    is refused, which is why the line is drawn rather than clipped.
+  - *What:* `thought-time` passes the engine's own line (`Thought for 12s`,
+    or for a group with calls its line alone). `first-line` draws `∴` (dim)
+    and the first thought's first line, truncated to the width, above a group's
+    line, or in place of a thinking-only group. A thinking-only group's text is
+    found by its `requestId`, which is `collapsed-` and the stored thinking
+    row's uuid; one stored before the process started (a resume) is not in the
+    API form by uuid and folds to the engine's line. A `Box` with a `height`
+    around the engine's own node is refused, which is why the line is drawn
+    rather than clipped.
   - *Opening:* the engine's `isExpanded` (a click on the folded row, ctrl+o,
-    `--verbose`) draws the block open; a second click folds it again.
-  - With `never`, the plugin is exactly the hook in step 2.
+    `--verbose`) draws the group open; a second click folds it again.
+- While a group is live, the engine's line can show the newest thought under
+  the running call; the hooks have no prop for it, so it stays until the group
+  finishes.
 
 ### `tool-icon` — Tool call icon (`default=False`)
 
@@ -148,8 +170,10 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
   running group draws its status dot.
 - **How it works:** In `ui.render` on `ToolGroup` (calls present, not
   `isActive`, not `isExpanded`), draws the engine's row and a dim `⚙` in an
-  absolutely positioned `Box` at `left: 0, top: 1`: row 0 of a message is the
-  blank row the engine draws above it.
+  absolutely positioned `Box` at `left: 0, bottom: 0`: the group's line is the
+  last row of the tree, below the blank row the engine draws above a message
+  and below the thoughts `thinking-inline` draws above it, whichever plugin
+  the engine chains first.
 - With `tool-calls` also on, every group is drawn expanded and there is no
   line to mark: the plugin is left out and the report says so, rather than
   hanging the result on the order the engine chains the two plugins in.
