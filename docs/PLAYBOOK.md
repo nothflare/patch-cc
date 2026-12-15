@@ -400,7 +400,9 @@ What `doctor` covers — and what it does not:
   build's own engine accepts each patch's plugin (`<binary> plugin validate`,
   run under a throwaway `HOME`). A refused plugin marks its patch broken with
   the engine's reason (`"command.run" is not an event`), exactly as `apply` would
-  before leaving it out; the bake then covers what remains.
+  before leaving it out; the bake then covers what remains. Doctor turns every
+  patch on, `tool-calls` included, so it also validates `thinking-inline` and
+  `tool-icon` as a selection without `tool-calls` builds them.
 - **Does not prove:** interactive PTY rendering, `turn.step` / `ui.render` /
   `agent.spawn` / `session.append` runtime flows, that the engine loads hooks
   modules at all, `max-effort` persistence across sessions, virtual-FD

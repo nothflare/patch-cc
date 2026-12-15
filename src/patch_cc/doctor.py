@@ -19,13 +19,19 @@ import signal
 import subprocess
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import syntax
 from .bun import Bundle, container
 from .bun.errors import BunError
 from .custom_models import CustomModel
-from .patcher import build_manifest, compose, landed_ids, read_manifest
+from .patcher import (
+    build_manifest,
+    compose,
+    landed_ids,
+    read_manifest,
+    refused_plugins,
+)
 from .patches import (
     FOLD_FIRST_LINE,
     INHERIT,
@@ -116,6 +122,29 @@ def _synthetic_options(agents: list[BuiltinAgent], models: list[str]) -> Options
     )
 
 
+#: Plugins whose code differs when ``tool-calls`` is off.
+_WITHOUT_TOOL_CALLS = ("thinking-inline", "tool-icon")
+
+
+def _check_without_tool_calls(
+    bundle: Bundle, config: RuntimeConfig, results: list[tuple[Patch, Outcome]]
+) -> None:
+    """Validate the plugins a selection without ``tool-calls`` bakes.
+
+    Doctor composes every patch, ``tool-calls`` included. With it off,
+    ``thinking-inline`` draws thoughts above a group's line and ``tool-icon``
+    has a line to mark: code the composed plugins leave out.
+    """
+    refused = refused_plugins(bundle, replace(config, tool_calls=False))
+    for patch, outcome in results:
+        why = refused.get(patch.id)
+        if patch.id in _WITHOUT_TOOL_CALLS and why and outcome.error is None:
+            outcome.error = (
+                "without Detailed tool calls, this build's engine refuses "
+                f"its plugin: {why}"
+            )
+
+
 def dryrun(bundle: Bundle, show_hidden: bool = False) -> DryRun:
     """Compose every patch against ``bundle`` and syntax-check preload + plugin."""
     agents = discover_agents(bundle)
@@ -129,6 +158,8 @@ def dryrun(bundle: Bundle, show_hidden: bool = False) -> DryRun:
     config, options, results = compose(
         bundle, listed(show_hidden), _synthetic_options(agents, models)
     )
+    if config.tool_calls:
+        _check_without_tool_calls(bundle, config, results)
     result = DryRun(
         results=results,
         is_aot=bundle.is_aot,
