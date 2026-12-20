@@ -118,13 +118,16 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
      overlay (explicit user `false` on disk wins) and ensures
      `body.thinking.display = "summarized"` on Anthropic `/v1/messages` calls
      (`!isCustom`).
-  2. In its plugin's `ui.render` hook on `ToolGroup`, passes
-     `isExpanded: true` for thinking-only groups (`calls.length === 0`).
-  3. A group with calls draws one line (`Thought for 3s, read 2 files`) and
-     holds the thoughts between its calls. The hook draws those thoughts above
-     the engine's line, as the engine draws a thought: a dim `∴` in a
-     two-column gutter and the text as `Markdown`, each with a blank row above.
-     The props name a group's calls, not its thoughts, so the plugin keeps the
+  2. The engine folds a step, its thinking and the calls it led to, into one
+     `ToolGroup` line (`Thought for 3s, read 2 files`) and draws it expanded
+     on a click: each thought as a dim `∴` and its text, between the calls'
+     own rows. The plugin's `ui.render` hook on `ToolGroup` passes
+     `isExpanded: true` for a group that holds thinking, live or finished, so
+     every row on screen is the engine's own and each thought sits above the
+     calls it led to. A thinking-only group (`calls.length === 0`) always holds
+     thinking; a group without thinking (reads and searches alone) is left to
+     the engine, folded.
+  3. The props name a group's calls, not its thoughts, so the plugin keeps the
      model's blocks in order (thinking, `tool_use` id, text), read at
      `session.append` (`door: "response"`), where each content block is its
      own row. A finished group whose calls were never stored in this process (a
@@ -134,12 +137,14 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
      keeps a thought that comes before a call drawn on its own row (`Write`), or
      before the reply's text, in the group above it. A live group is drawn
      before its newest call is stored, so it takes the thinking at the end of
-     the sequence. The engine's own `isExpanded` (a click, ctrl+o, `--verbose`)
-     draws the group with each thought between its calls, and the hook passes
-     it through.
+     the sequence.
+  4. A click toggles the engine's own `isExpanded`. The hook reads a change
+     from the last render as the click and toggles the step between expanded
+     and folded, so a click opens a folded step and folds an open one, as on
+     an unpatched build.
 - **Its fold** (`inline_fold`, default `never`): with `thought-time` or
-  `first-line`, a finished thought stays open until newer output has pushed it
-  above the screen, then draws as one line.
+  `first-line`, a finished step stays expanded until newer output has pushed
+  it above the screen, then folds, once.
   - *When:* every transcript row reports `onScreen` (`null` outside the
     viewport; the fullscreen renderer only), so the plugin also observes
     `UserMessage`, `AssistantMessage` and `ToolUse`, and numbers rows in the
@@ -147,21 +152,17 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
     off screen while a newer row is on screen is above the view and folds; one
     the person scrolled up past has only older rows on screen and stays open.
     The engine holds an off-screen row at its last layout, so the fold shows
-    when the row comes back into view.
+    when the row comes back into view. A resumed step is drawn off screen
+    first and so comes back folded.
   - *What:* `thought-time` passes the engine's own line (`Thought for 12s`,
-    or for a group with calls its line alone). `first-line` draws `∴` (dim)
-    and the first thought's first line, truncated to the width, above a group's
-    line, or in place of a thinking-only group. A thinking-only group's text is
+    `Thought for 3s, read 2 files`). `first-line` draws `∴` and the first
+    thought's first line, dim and truncated to the width, above a group's line,
+    or in place of a thinking-only group. A thinking-only group's text is
     found by its `requestId`, which is `collapsed-` and the stored thinking
     row's uuid; one stored before the process started (a resume) is not in the
-    API form by uuid and folds to the engine's line. A `Box` with a `height`
-    around the engine's own node is refused, which is why the line is drawn
-    rather than clipped.
-  - *Opening:* the engine's `isExpanded` (a click on the folded row, ctrl+o,
-    `--verbose`) draws the group open; a second click folds it again.
-- While a group is live, the engine's line can show the newest thought under
-  the running call; the hooks have no prop for it, so it stays until the group
-  finishes.
+    API form by uuid and folds to the engine's line.
+- While a step is live, the engine's running line can show the newest thought
+  under the running call as well; the hooks have no prop for it.
 
 ### `tool-icon` — Tool call icon (`default=False`)
 
@@ -172,8 +173,14 @@ Preload & plugin renderer: [src/patch_cc/patches/preload.py](../src/patch_cc/pat
   `isActive`, not `isExpanded`), draws the engine's row and a dim `⚙` in an
   absolutely positioned `Box` at `left: 0, bottom: 0`: the group's line is the
   last row of the tree, below the blank row the engine draws above a message
-  and below the thoughts `thinking-inline` draws above it, whichever plugin
-  the engine chains first.
+  and below a folded thought's first line.
+- With `thinking-inline` on, the hook is registered in that patch's plugin,
+  after its own: `thinking-inline` decides which groups are expanded, a
+  plugin's registrations nest in order with the first outermost, and the order
+  between two plugins is the engine's. Registered in a plugin of its own, it
+  marked the last row of a step `thinking-inline` had expanded. If the engine
+  refuses `thinking-inline`'s plugin, `apply` composes again without it and
+  the icon has its own plugin back.
 - With `tool-calls` also on, every group is drawn expanded and there is no
   line to mark: the plugin is left out and the report says so, rather than
   hanging the result on the order the engine chains the two plugins in.

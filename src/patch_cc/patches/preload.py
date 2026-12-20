@@ -224,6 +224,7 @@ _THINKING_FOLD_STATE = r"""  const order = new Map();
       if (!shown.has(t) && order.get(t) < newest) {
         open.delete(t);
         folded.add(t);
+        closed.add(t);
       }
     }
   };
@@ -232,8 +233,7 @@ _THINKING_FOLD_STATE = r"""  const order = new Map();
   on("ui.render", { component: "ToolUse" }, ($, e, next) => (seen(e), next(e)));
 """
 
-_GROUP_THOUGHTS = r"""    if (e.props.isExpanded) return next(e);
-    const ids = calls.map((c) => c && c.tool_use_id).filter((x) => typeof x === "string");
+_GROUP_THOUGHTS = r"""    const ids = calls.map((c) => c && c.tool_use_id).filter((x) => typeof x === "string");
     if (!e.props.isActive && ids.some((x) => !where.has(x) && !tried.has(x))) {
       if (!reading) {
         reading = $.session.messages({ as: "api" }).then(
@@ -277,45 +277,55 @@ _GROUP_THOUGHTS = r"""    if (e.props.isExpanded) return next(e);
     if (list.length === 0) return next(e);
 """
 
-_GROUP_DRAW = r"""    const row = await next(e);
-    if (!row) return row;
-    const ui = await $.ui.resolve(e);
+_GROUP_STATE = r"""  const closed = new Set();
+  const engineOpen = new Map();
 """
 
-_GROUP_OPEN = r"""    return ui.Box({
-      flexDirection: "column",
+#: A click on a row toggles the engine's own ``isExpanded``; the hook reads that
+#: change as the click and toggles what it shows.
+_GROUP_CLICK = r"""    const was = engineOpen.get(id);
+    engineOpen.set(id, e.props.isExpanded);
+    if (was !== undefined && was !== e.props.isExpanded) {
+      if (closed.has(id)) closed.delete(id);
+      else closed.add(id);
+    }
+"""
+
+
+_TOOL_ICON_HOOKS = r"""  on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {
+    const row = await next(e);
+    const calls = e.props.calls;
+    if (!row || e.props.isActive || e.props.isExpanded || !Array.isArray(calls) || calls.length === 0) return row;
+    const ui = await $.ui.resolve(e);
+    return ui.Box({
       children: [
-        ...list.map((t) =>
-          ui.Box({
-            flexDirection: "row",
-            marginTop: 1,
-            children: [
-              ui.Box({ width: 2, flexShrink: 0, children: [ui.Text({ dimColor: true, children: "\u2234" })] }),
-              ui.Box({ flexGrow: 1, flexShrink: 1, children: [ui.Markdown({ text: t })] }),
-            ],
-          })
-        ),
         row,
+        ui.Box({ position: "absolute", left: 0, bottom: 0, children: [ui.Text({ dimColor: true, children: "\u2699" })] }),
       ],
     });
+  });
 """
 
 
 def _first_line_row(text: str) -> str:
-    """A folded thought: dim ``∴`` and the thought's first line, cut to the width."""
+    """A folded thought: ``∴`` and the thought's first line, dim as the engine
+    draws a thought, cut to the width."""
     return (
-        'ui.Box({ marginTop: 1, children: [ui.Text({ wrap: "truncate-end", children: '
-        f'[ui.Text({{ dimColor: true, children: "\\u2234" }}), " " + firstLine({text})] }})] }})'
+        'ui.Box({ marginTop: 1, children: [ui.Text({ dimColor: true, wrap: "truncate-end", '
+        f'children: ["\\u2234 " + firstLine({text})] }})] }})'
     )
 
 
 def _thinking_inline_hooks(fold: str, *, tool_calls: bool) -> str:
-    """``thinking-inline``: every finished thought drawn in full in the transcript.
+    """``thinking-inline``: a step with thinking drawn as the engine draws it
+    expanded, its thoughts between its calls, until it folds.
 
-    The engine folds thinking into ``ToolGroup`` rows. A group with no calls
-    is a thought on its own, and is drawn expanded. A group with calls draws
-    one line (``Thought for 3s, read 2 files``); its thoughts are drawn above
-    that line, as the engine draws a thought: ``∴``, then the text.
+    The engine folds a step (thinking and the calls it led to) into one
+    ``ToolGroup`` line (``Thought for 3s, read 2 files``) and draws it expanded
+    on a click: each thought as ``∴`` and its text, dim, between the calls'
+    own rows. This hook passes ``isExpanded: true`` for a group that holds
+    thinking, live or finished, so every row on screen is the engine's own. A
+    group without thinking (reads and searches alone) is left to the engine.
 
     The props name a group's calls, not its thoughts. The model's blocks are
     kept in order, one sequence per conversation: read at ``session.append``,
@@ -326,64 +336,64 @@ def _thinking_inline_hooks(fold: str, *, tool_calls: bool) -> str:
     next call or text: the engine keeps a thought before a call it draws on its
     own row (``Write``) in the group that comes before it. A live group whose
     first call has not been stored yet takes the thinking at the end of the
-    sequence. The engine's own ``isExpanded`` (a click, ctrl+o, ``--verbose``) draws a
-    group with its thoughts between its calls, and is left alone; with
-    ``tool_calls``, every group with calls is drawn that way already.
+    sequence. With ``tool_calls`` every group with calls is expanded already.
 
-    With a fold, a finished thought stays open until newer output has pushed
-    it above the screen, then draws as one line. Every transcript row reports
+    A click toggles the engine's own ``isExpanded``; read as a change from the
+    last render, it toggles the step between expanded and folded.
+
+    With a fold, a finished step stays expanded until newer output has pushed
+    it above the screen, then folds, once. Every transcript row reports
     ``onScreen`` (``null`` while outside the viewport), and the order rows are
     first drawn in is their order in the transcript; so a finished group off
     screen while a newer row is on screen is above the view, and folds. One
     the person scrolled up past is below it, with only older rows on screen,
-    and stays open. Folded, a thought is the engine's line (``Thought for
-    12s``), or with ``first-line`` its first line above the group's line. A
-    thought-only group stored before this process has no text here (its row
-    uuid, the ``collapsed-`` ``requestId``, is not in the API form) and folds
-    to the engine's line.
+    and stays open. Folded, a step is the engine's line, or with
+    ``first-line`` its first thought's first line above it. A thought-only
+    group stored before this process has no text here (its row uuid, the
+    ``collapsed-`` ``requestId``, is not in the API form) and folds to the
+    engine's line.
     """
     folding = fold != FOLD_NEVER
     first_line = fold == FOLD_FIRST_LINE
     expanded = "next({ ...e, props: { ...e.props, isExpanded: true } })"
+    collapsed = "next({ ...e, props: { ...e.props, isExpanded: false } })"
     js = _THOUGHT_STORE if first_line or not tool_calls else ""
+    js += _GROUP_STATE
     if folding:
         js += _THINKING_FOLD_STATE
     js += (
         '  on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {\n'
         "    const id = e.requestId;\n"
         "    const calls = Array.isArray(e.props.calls) ? e.props.calls : [];\n"
-    )
+    ) + _GROUP_CLICK
     if folding:
         js += "    if (!e.props.isActive && !folded.has(id)) open.add(id);\n    seen(e);\n"
     js += "    if (calls.length === 0) {\n"
-    if not folding:
-        js += f"      return {expanded};\n"
+    js += f"      if (!closed.has(id)) return {expanded};\n"
+    if first_line:
+        js += (
+            '      const t = rowThoughts.get(id.replace(/^collapsed-/, ""));\n'
+            f"      if (t === undefined) return {collapsed};\n"
+            "      const ui = await $.ui.resolve(e);\n"
+            f"      return {_first_line_row('t')};\n"
+        )
     else:
-        js += f"      if (e.props.isExpanded || !folded.has(id)) return {expanded};\n"
-        if first_line:
-            js += (
-                '      const t = rowThoughts.get(id.replace(/^collapsed-/, ""));\n'
-                "      if (t === undefined) return next(e);\n"
-                "      const ui = await $.ui.resolve(e);\n"
-                f"      return {_first_line_row('t')};\n"
-            )
-        else:
-            js += "      return next(e);\n"
+        js += f"      return {collapsed};\n"
     js += "    }\n"
     if tool_calls:
         js += "    return next(e);\n"
     else:
         js += _GROUP_THOUGHTS
-        if folding and not first_line:
-            js += "    if (folded.has(id)) return next(e);\n"
-        js += _GROUP_DRAW
+        js += f"    if (!closed.has(id)) return {expanded};\n"
         if first_line:
             js += (
-                "    if (folded.has(id)) {\n"
-                f'      return ui.Box({{ flexDirection: "column", children: [{_first_line_row("list[0]")}, row] }});\n'
-                "    }\n"
+                f"    const row = await {collapsed};\n"
+                "    if (!row) return row;\n"
+                "    const ui = await $.ui.resolve(e);\n"
+                f'    return ui.Box({{ flexDirection: "column", children: [{_first_line_row("list[0]")}, row] }});\n'
             )
-        js += _GROUP_OPEN
+        else:
+            js += f"    return {collapsed};\n"
     js += "  }).catch(($, e, next) => next(e));\n"
     return js
 
@@ -400,26 +410,18 @@ def _plugin_hooks(config: RuntimeConfig) -> dict[str, str]:
             "      : next(e)\n"
             "  );\n"
         )
+    # The icon marks a group the engine draws folded. thinking-inline decides
+    # that for a group with thinking, and only a hook nested inside its own sees
+    # the decision: a plugin's registrations nest in order, first outermost,
+    # while the order between two plugins is the engine's. So with both, the
+    # icon is registered in thinking-inline's plugin, after its hook.
+    icon = config.tool_icon and not config.tool_calls
     if config.thinking_inline:
         hooks["thinking-inline"] = _thinking_inline_hooks(
             config.thinking_fold, tool_calls=config.tool_calls
-        )
-
-    if config.tool_icon and not config.tool_calls:
-        hooks["tool-icon"] = (
-            '  on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {\n'
-            "    const row = await next(e);\n"
-            "    const calls = e.props.calls;\n"
-            "    if (!row || e.props.isActive || e.props.isExpanded || !Array.isArray(calls) || calls.length === 0) return row;\n"
-            "    const ui = await $.ui.resolve(e);\n"
-            "    return ui.Box({\n"
-            "      children: [\n"
-            "        row,\n"
-            '        ui.Box({ position: "absolute", left: 0, bottom: 0, children: [ui.Text({ dimColor: true, children: "\\u2699" })] }),\n'
-            "      ],\n"
-            "    });\n"
-            "  });\n"
-        )
+        ) + (_TOOL_ICON_HOOKS if icon else "")
+    elif icon:
+        hooks["tool-icon"] = _TOOL_ICON_HOOKS
 
     if config.create_diff:
         hooks["create-diff"] = (

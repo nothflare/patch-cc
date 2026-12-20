@@ -58,7 +58,7 @@ patch-cc                       # then just run it
 | | Colour new files as diffs | Show newly created files through Claude's native green `+` diff renderer |
 | | Tool call icon | Done tool groups (`Read 1 file, ran 1 shell command`) get a ⚙ where other rows draw their glyph |
 | | Fix blank thinking blocks | Opt out of the server-side experiment that can empty every thinking block |
-| | Always show thinking | Show every finished thought in full without needing `ctrl+o`, including the ones Claude folds into a tool line (`Thought for 3s, read 2 files`), which are drawn above that line. On `enter`, choose whether a block folds once newer output pushes it off screen (fullscreen renderer; the last screen stays open), to Claude's `Thought for 12s` line or to its first line; click a folded block to expand it, as with folded tool calls |
+| | Always show thinking | Show each step Claude thinks through the way Claude draws it when you click it, each thought above the calls it led to, without needing to click. On `enter`, choose whether a step folds once newer output pushes it off screen (fullscreen renderer; the last screen stays open), to Claude's own line (`Thought for 3s, read 2 files`) or with its first thought's first line above that; click a step to open or fold it, as on plain Claude |
 | | Stream thinking live | Stream reasoning live above the spinner as it is generated, without mutating SSE frames or transcripts |
 | | Show subagent prompts | Show the `Prompt:` sent to subagents outside `ctrl+o` |
 | Models & effort | Persist max effort | Remember `max` effort across new sessions while keeping in-session `/effort` switches working |

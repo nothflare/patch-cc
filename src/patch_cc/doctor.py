@@ -132,17 +132,25 @@ def _check_without_tool_calls(
     """Validate the plugins a selection without ``tool-calls`` bakes.
 
     Doctor composes every patch, ``tool-calls`` included. With it off,
-    ``thinking-inline`` draws thoughts above a group's line and ``tool-icon``
-    has a line to mark: code the composed plugins leave out.
+    ``thinking-inline`` expands steps itself and carries ``tool-icon``'s hook;
+    with ``thinking-inline`` off too, ``tool-icon`` has a plugin of its own.
+    Code the composed plugins leave out either way.
     """
-    refused = refused_plugins(bundle, replace(config, tool_calls=False))
-    for patch, outcome in results:
-        why = refused.get(patch.id)
-        if patch.id in _WITHOUT_TOOL_CALLS and why and outcome.error is None:
-            outcome.error = (
-                "without Detailed tool calls, this build's engine refuses "
-                f"its plugin: {why}"
-            )
+    variants = (
+        (replace(config, tool_calls=False), "without Detailed tool calls"),
+        (
+            replace(config, tool_calls=False, thinking_inline=False),
+            "without Detailed tool calls or Always show thinking",
+        ),
+    )
+    for variant, label in variants:
+        refused = refused_plugins(bundle, variant)
+        for patch, outcome in results:
+            why = refused.get(patch.id)
+            if patch.id in _WITHOUT_TOOL_CALLS and why and outcome.error is None:
+                outcome.error = (
+                    f"{label}, this build's engine refuses its plugin: {why}"
+                )
 
 
 def dryrun(bundle: Bundle, show_hidden: bool = False) -> DryRun:
