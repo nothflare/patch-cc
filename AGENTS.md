@@ -13,10 +13,10 @@ build here: the mindset, the guardrails, and who commits (the user does). Then:
   `BUNAOT01` AOT and pre-AOT JS+bytecode) and how the preload is embedded in
   place.
 
-Verify with `uv run patch-cc doctor` (every patch against a clean bundle;
-point it at the pristine copies in `~/.local/share/patch-cc/backups/` to sweep
-older builds). There is no test suite by design — doctor against real bundles
-is the check.
+Verify with `uv run patch-cc doctor` (every patch against a clean bundle).
+Only the newest Claude Code build matters: check changes against it; older
+builds don't need to keep working and aren't swept. There is no test suite by
+design — doctor against real bundles is the check.
 
 Be exact about what that covers: doctor validates every patch's config, parses
 the generated preload (and each patch's plugin) with tree-sitter, then **bakes it
