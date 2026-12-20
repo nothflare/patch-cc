@@ -8,6 +8,7 @@ import signal
 import struct
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import blob as blobmod
 from . import elf, macho
@@ -115,6 +116,10 @@ def write(
         if boot_check:
             boot_verify(tmp)
         os.replace(tmp, out_path)
+        if bundle.kind != "elf" and macho.app_bundle(Path(out_path)) is not None:
+            # Signed again where it lives: codesign then signs it as the app's
+            # main executable, bound to the app's Info.plist, as it shipped.
+            macho.codesign(out_path)
     except BaseException:
         if os.path.exists(tmp):
             try:

@@ -7,10 +7,13 @@ to patch in a node_modules tree anymore.
 
 from __future__ import annotations
 
+import plistlib
 import re
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+from .bun.macho import app_bundle
 
 _VERSION_DIR = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
@@ -44,7 +47,17 @@ class Installation:
 
 def _version_of(binary: Path) -> str | None:
     name = binary.name
-    return name if _VERSION_DIR.match(name) else None
+    if _VERSION_DIR.match(name):
+        return name
+    app = app_bundle(binary)
+    if app is None:
+        return None
+    try:
+        with open(app / "Contents" / "Info.plist", "rb") as handle:
+            version = plistlib.load(handle).get("CFBundleShortVersionString")
+    except (OSError, plistlib.InvalidFileException):
+        return None
+    return version if isinstance(version, str) and _VERSION_DIR.match(version) else None
 
 
 def _candidates() -> list[Path]:

@@ -9,7 +9,8 @@ Claude Code ships as a [Bun](https://bun.sh) single-file executable. The app
 payload is embedded in a dedicated section:
 
 - **Linux**: an ELF64 section named `.bun`
-- **macOS**: a Mach-O section `__BUN,__bun`
+- **macOS**: a Mach-O section `__BUN,__bun`, or from `2.1.347` one blob split
+  over three sections (see [macOS](#macos-mach-o))
 - **Windows**: a PE `.bun` section (not supported here)
 
 Inside that section is a *Bun module graph*: a flat arena of payloads, a module
@@ -52,12 +53,17 @@ page-aligned `0x4000` after the 8-byte section size prefix):
   when non-zero.
 - `+0x5C` (`u8`, `compile_inspector`): enables runtime preload/compilation
   support when set to `1`.
+- `+0x48` (`u32`): the header version, `5` on `2.1.339`–`2.1.346` and `6` from
+  `2.1.347`. Version 6 has one more section directory entry, so its header is
+  `0x250` bytes rather than `0x240`, and the record counts after the directory
+  sit 8 bytes further on.
 - `+0x70`: the section directory, `(u32 rel_off, u32 byte_len)` per section.
   `+0xD8` is `Text`, the bytes of every string; `+0xF8` is `StringHeaders`,
   one record per string compiled into the image (used by `custom-models`
   collision discovery to enumerate Claude's built-in model IDs and aliases
   without needing JS source).
-- `+0x230` (`u32`): how many records `StringHeaders` holds. With a load
+- `+0x230` on version 5, `+0x238` on version 6 (`u32`): how many records
+  `StringHeaders` holds. A version this code does not know is refused. With a load
   address a record is a 24-byte `WTF::StringImpl` pointing at its characters;
   without one it is 8 bytes, `(text_off << 8 | length, flags << 24 | hash)`,
   relative to `Text`, with strings over 255 characters kept in another table.
@@ -76,7 +82,7 @@ existing Claude module**:
 
 1. Copy the entire pristine arena verbatim in place.
    - On `BUNAOT01` builds, first validate the pristine header layout (`+0x59 == 1`,
-     `+0x5C == 0`, and the `+0x230` record count filling the `+0xF8`
+     `+0x5C == 0`, and the record count for its header version filling the `+0xF8`
      `StringHeaders` section exactly at the record size `+0x38` selects) —
      refusing cleanly if a future Bun release shifts header
      fields — then flip only those two header bytes in place (`+0x59 = 0`,
@@ -141,11 +147,37 @@ a header table, an unrelated spanning segment, or a misaligned `PT_LOAD` shift.
 ### macOS (Mach-O)
 
 macOS uses LIEF ([src/patch_cc/bun/macho.py](../src/patch_cc/bun/macho.py)) to
-extend `__BUN,__bun` page-aligned and then applies an ad-hoc `codesign`
-(mandatory on Apple Silicon). Note: Mach-O AOT builds (`2.1.339+` on Darwin)
-have not yet been verified on macOS hardware — if Apple's AOT layout splits
-`__BUN` into multiple segments analogous to Linux `PT_BUN_AOT`, `macho.py` will
-need matching verification before claiming macOS AOT parity.
+extend the blob's section page-aligned and then applies an ad-hoc `codesign`
+(mandatory on Apple Silicon).
+
+Up to `2.1.346` the blob is one section, `__BUN,__bun`. From `2.1.347` it is
+one blob split over three sections, each in a segment of its own and laid back
+to back in the file and in memory:
+
+- `__BUN,__bun_data`: the 8-byte size prefix, the `BUNAOT01` header and the
+  image's data;
+- `__BUN_CODE,__bun_code`: the image's machine code, mapped executable;
+- `__BUN_DATA,__bun_data`: the rest of the arena, the module table, the tail
+  and the trailer.
+
+Read as one range, these are the blob the single section held, and `macho.py`
+refuses them if they are not adjacent. The rewrite changes only the first
+(size prefix, the two header bytes) and the last (table and tail, where the
+module is appended), and refuses if `__BUN_CODE` would change. The last
+segment is the one that grows, so LIEF shifts only `__LINKEDIT`; the first
+section's new bytes are written straight into the file at its unchanged offset.
+
+From `2.1.353` at least, Claude installs on macOS as an app bundle:
+`versions/<v>` links to `bundles/<v>@<id>/claude.app/Contents/MacOS/claude`,
+whose `Info.plist` carries the permission prompts. patch-cc writes the
+executable inside the bundle and leaves the link, reads the version from
+`CFBundleShortVersionString`, and signs again once the file is in place, so
+`codesign` signs it as the app's main executable (`com.anthropic.claude-code`,
+`Info.plist` bound) and the bundle verifies. The signature is ad-hoc, so macOS
+may ask again for the permissions Claude asks for. `restore` puts back the
+installer's copy, signed by Anthropic, and the bundle verifies as shipped. That
+copy is signed differently from the `claude` file the release manifest lists,
+so `scripts/corpus.py` calls such a backup corrupt and leaves it alone.
 
 ## The manifest
 
@@ -175,7 +207,8 @@ than mistaken for pristine originals.
   tree-sitter ([src/patch_cc/syntax.py](../src/patch_cc/syntax.py)) before
   touching disk.
 - **AOT header validation:** On `BUNAOT01` builds, `blob.append_preload()`
-  checks that `+0x59 == 1`, `+0x5C == 0`, and that the `+0x230` record count
+  checks that `+0x59 == 1`, `+0x5C == 0`, and that the record count for the
+  header version (`+0x230` or `+0x238`)
   fills the `+0xF8` `StringHeaders` section at the record size `+0x38`
   selects, before flipping any byte, turning a future header shift into a
   clean refusal.

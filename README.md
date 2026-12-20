@@ -27,7 +27,9 @@ uvx --no-cache patch-cc        # fullscreen menu, no install needed
   Not using uv? `pipx install patch-cc` (or `pip install patch-cc`) works too;
   it is an ordinary PyPI package.
 - **macOS only:** the Xcode command line tools, for `codesign` — a patched
-  binary has to be re-signed or macOS refuses to run it.
+  binary has to be re-signed or macOS refuses to run it. The new signature is
+  a local one, not Anthropic's, so macOS may ask again for the permissions
+  Claude asks for (folders, microphone) after a patch.
 
 The menu is a single centered panel: move with `↑ ↓`, toggle with `space`,
 press `s` to apply. Patches that carry a setting — subagent models, custom

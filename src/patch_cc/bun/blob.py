@@ -73,8 +73,12 @@ AOT_PRISTINE_COMPILE_INSPECTOR = 0
 #: string compiled into the image.
 AOT_OFF_TEXT = 0xD8
 AOT_OFF_STRING_HEADERS = 0xF8
-#: ``u32`` count of ``StringHeaders`` records.
-AOT_OFF_STRING_HEADER_COUNT = 0x230
+#: ``u32`` version of the image header. Version 6 (2.1.347 on) has one more
+#: section directory entry than version 5 (2.1.339 to 2.1.346), which moves the
+#: record counts after the directory 8 bytes on.
+AOT_OFF_VERSION = 0x48
+#: ``u32`` count of ``StringHeaders`` records, by header version.
+AOT_OFF_STRING_HEADER_COUNT = {5: 0x230, 6: 0x238}
 
 #: The single virtual module patch-cc embeds in the blob and runs via --preload.
 PRELOAD_NAME = b"/$bunfs/root/__patch_cc.js"
@@ -304,11 +308,19 @@ def _string_headers(image: memoryview) -> tuple[int, int, int]:
     16-bit when bit 24 is set, where a length byte of 0 is a string over 255
     characters kept in another table. The header's record count has to fill
     the section exactly at that size, which holds the VA, the directory entry
-    and the count to where this code reads them.
+    and the count to where this code reads them; where the count is depends on
+    the header version (:data:`AOT_OFF_STRING_HEADER_COUNT`).
     """
+    (version,) = struct.unpack_from("<I", image, AOT_OFF_VERSION)
+    count_at = AOT_OFF_STRING_HEADER_COUNT.get(version)
+    if count_at is None:
+        raise BlobError(
+            f"BUNAOT01 header version {version} at +{AOT_OFF_VERSION:#x} is not "
+            "one this code knows the layout of -- refusing to patch"
+        )
     (address,) = struct.unpack_from("<Q", image, AOT_OFF_VA)
     rel, length = struct.unpack_from("<II", image, AOT_OFF_STRING_HEADERS)
-    (count,) = struct.unpack_from("<I", image, AOT_OFF_STRING_HEADER_COUNT)
+    (count,) = struct.unpack_from("<I", image, count_at)
     size = 24 if address else 8
     if not count or count * size != length or rel + length > len(image):
         raise BlobError(

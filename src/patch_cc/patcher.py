@@ -234,7 +234,7 @@ def backup_path_for(install: locate.Installation) -> Path:
     """Where a *new* backup for this binary is written."""
     root = backup_dir()
     if install.version:
-        return root / f"{install.binary.name}.orig"
+        return root / f"{install.version}.orig"
     digest = hashlib.sha256(str(install.binary.resolve()).encode()).hexdigest()[:8]
     return root / f"{install.binary.name}.unknown-{digest}.orig"
 
@@ -320,7 +320,7 @@ def restore(install: locate.Installation) -> Path:
     backup = existing_backup(install)
     if backup is None:
         raise FileNotFoundError(
-            f"No backup found for {install.binary.name} at "
+            f"No backup found for {install.version or install.binary.name} at "
             f"{backup_path_for(install)}. If Claude auto-updated, the original "
             "for this version was never saved -- reinstall to get a clean binary."
         )

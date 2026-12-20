@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlparse
 from rich.markup import escape
 
 from . import cache, locate, patcher
-from .bun import Bundle, BunError
+from .bun import Bundle, BunError, macho
 from .patches import Options, Outcome, validate_models
 from .syntax import SyntaxGateError
 from .ui import (
@@ -102,7 +102,8 @@ def cmd_apply(args) -> int:
 
     version = install.version or "?"
     name = install.binary.name
-    where = version if name == version else f"{version} ({name})"
+    bundled = macho.app_bundle(install.binary) is not None
+    where = version if name == version or bundled else f"{version} ({name})"
     heading(f"Patching Claude {where}")
     try:
         report = patcher.patch_installation(install, selected, options, bundle=pristine)
